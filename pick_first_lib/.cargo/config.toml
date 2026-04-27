@@ -1,0 +1,2 @@
+[env]
+PROTOC = "/usr/local/google/home/nathanielford/repos/grpc/tonic/grpc/third_party/protoc/bin/protoc"

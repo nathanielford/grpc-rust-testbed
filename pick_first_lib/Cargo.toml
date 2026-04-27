@@ -1,0 +1,17 @@
+[package]
+name = "pick_first_lib"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+tokio = { version = "1.37.0", features = ["full"] }
+bytes = "1.6.0"
+grpc = { path = "../../../tonic/grpc" }
+
+[[bin]]
+name = "server"
+path = "src/bin/server.rs"
+
+[[bin]]
+name = "client"
+path = "src/bin/client.rs"
