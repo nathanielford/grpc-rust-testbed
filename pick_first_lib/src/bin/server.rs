@@ -13,21 +13,15 @@ async fn run_server(port: u16) -> std::io::Result<()> {
         tokio::spawn(async move {
             let mut buf = [0; 1024];
 
-            // Read data from the client
             match socket.read(&mut buf).await {
-                Ok(0) => return, // connection closed
+                Ok(0) => return,
                 Ok(n) => {
                     println!("[Port {}] Received {} bytes: {:?}", port, n, String::from_utf8_lossy(&buf[..n]));
                     
-                    // Respond with a pong message that identifies which backend this is
                     let response = format!("PONG from {}", port);
-                    if let Err(e) = socket.write_all(response.as_bytes()).await {
-                        eprintln!("[Port {}] Failed to send response: {:?}", port, e);
-                    }
+                    let _ = socket.write_all(response.as_bytes()).await;
                 }
-                Err(e) => {
-                    eprintln!("[Port {}] Error reading from socket: {:?}", port, e);
-                }
+                Err(_) => {}
             }
         });
     }
@@ -35,15 +29,11 @@ async fn run_server(port: u16) -> std::io::Result<()> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    println!("Starting mock backend servers...");
+    println!("Starting mock backend servers (RAW TCP)...");
 
-    // Spawn server on port 50051
-    let server1 = tokio::spawn(run_server(50051));
+    let server1 = tokio::spawn(run_server(55051));
+    let server2 = tokio::spawn(run_server(55052));
 
-    // Spawn server on port 50052
-    let server2 = tokio::spawn(run_server(50052));
-
-    // Wait for both (they loop infinitely)
     let _ = tokio::try_join!(server1, server2)?;
 
     Ok(())
