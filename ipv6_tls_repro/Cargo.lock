@@ -476,6 +476,7 @@ dependencies = [
  "http",
  "rcgen",
  "rustls",
+ "rustls-pki-types",
  "tokio",
  "tonic",
  "tonic-health",

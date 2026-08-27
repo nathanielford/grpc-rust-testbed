@@ -1,8 +1,52 @@
 use http::Uri;
 use rcgen::{CertificateParams, KeyPair, SanType};
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::DigitallySignedStruct;
+use rustls_pki_types::{CertificateDer, ServerName, UnixTime};
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
 use tonic::transport::{Certificate, Channel, ClientTlsConfig, Endpoint, Identity, Server, ServerTlsConfig};
+
+#[derive(Debug)]
+struct CustomAllowAllVerifier;
+
+impl ServerCertVerifier for CustomAllowAllVerifier {
+    fn verify_server_cert(
+        &self,
+        _end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        Ok(ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        _message: &[u8],
+        _cert: &CertificateDer<'_>,
+        _dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        Ok(HandshakeSignatureValid::assertion())
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        _message: &[u8],
+        _cert: &CertificateDer<'_>,
+        _dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        Ok(HandshakeSignatureValid::assertion())
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        rustls::crypto::ring::default_provider()
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
 
 #[tokio::main]
 async fn main() {
@@ -29,7 +73,7 @@ async fn main() {
     }
 
     println!("\n==================================================");
-    println!("Step 2: Testing full TLS gRPC Client-Server on IPv6");
+    println!("Step 2: Testing standard TLS gRPC Client-Server on IPv6");
     println!("==================================================");
 
     let mut params = CertificateParams::new(vec!["localhost".to_string()]).unwrap();
@@ -69,35 +113,66 @@ async fn main() {
     let endpoint_res = Endpoint::from_shared(target_url);
     match endpoint_res {
         Ok(endpoint) => {
-            let endpoint = match endpoint.tls_config(client_tls) {
-                Ok(ep) => ep,
-                Err(err) => {
-                    println!("Client endpoint.tls_config FAILED: {err:?}");
-                    server_handle.abort();
-                    return;
-                }
-            };
-
-            match endpoint.connect().await {
-                Ok(channel) => {
-                    println!("Client connected successfully over IPv6 TLS!");
-                    let mut health_client = tonic_health::pb::health_client::HealthClient::new(channel);
-                    let req = tonic_health::pb::HealthCheckRequest {
-                        service: "".to_string(),
-                    };
-                    match health_client.check(req).await {
-                        Ok(resp) => println!("Health check response: {:?}", resp.into_inner()),
-                        Err(status) => println!("Health check RPC failed: {status:?}"),
+            match endpoint.tls_config(client_tls) {
+                Ok(ep) => {
+                    match ep.connect().await {
+                        Ok(channel) => {
+                            println!("Client connected successfully over IPv6 TLS!");
+                            let mut health_client = tonic_health::pb::health_client::HealthClient::new(channel);
+                            let req = tonic_health::pb::HealthCheckRequest {
+                                service: "".to_string(),
+                            };
+                            match health_client.check(req).await {
+                                Ok(resp) => println!("Health check response: {:?}", resp.into_inner()),
+                                Err(status) => println!("Health check RPC failed: {status:?}"),
+                            }
+                        }
+                        Err(err) => {
+                            println!("Client connect FAILED: {err:?}");
+                        }
                     }
                 }
                 Err(err) => {
-                    println!("Client connect FAILED: {err:?}");
+                    println!("Client endpoint.tls_config FAILED: {err:?}");
                 }
             }
         }
         Err(err) => {
             println!("Endpoint::from_shared FAILED before connecting: {err:?}");
         }
+    }
+
+    println!("\n==================================================");
+    println!("Step 3: Testing custom ServerCertVerifier on IPv6");
+    println!("==================================================");
+
+    let custom_verifier = Arc::new(CustomAllowAllVerifier);
+    let target_url_custom = format!("https://[::1]:50059");
+    println!("Connecting client to {target_url_custom} with custom ServerCertVerifier...");
+
+    match Endpoint::from_shared(target_url_custom) {
+        Ok(endpoint) => {
+            match endpoint.tls_config_with_verifier(ClientTlsConfig::new(), custom_verifier) {
+                Ok(ep) => {
+                    match ep.connect().await {
+                        Ok(channel) => {
+                            println!("Client connected successfully with custom verifier over IPv6 TLS!");
+                            let mut health_client = tonic_health::pb::health_client::HealthClient::new(channel);
+                            let req = tonic_health::pb::HealthCheckRequest {
+                                service: "".to_string(),
+                            };
+                            match health_client.check(req).await {
+                                Ok(resp) => println!("Health check response: {:?}", resp.into_inner()),
+                                Err(status) => println!("Health check RPC failed: {status:?}"),
+                            }
+                        }
+                        Err(err) => println!("Client connect FAILED with custom verifier: {err:?}"),
+                    }
+                }
+                Err(err) => println!("Client endpoint.tls_config_with_verifier FAILED: {err:?}"),
+            }
+        }
+        Err(err) => println!("Endpoint::from_shared FAILED before connecting: {err:?}"),
     }
 
     server_handle.abort();
