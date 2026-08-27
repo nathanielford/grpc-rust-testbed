@@ -1,0 +1,12 @@
+[package]
+name = "ipv6_tls_repro"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tonic = { path = "../../../grpc-rust-nford/tonic", features = ["tls-ring", "tls-webpki-roots", "server", "channel"] }
+tonic-health = { path = "../../../grpc-rust-nford/tonic-health" }
+tokio = { version = "1", features = ["full"] }
+http = "1"
+rcgen = "0.14"
+rustls = { version = "0.23", features = ["ring"] }
